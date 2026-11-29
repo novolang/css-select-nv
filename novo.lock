@@ -3,6 +3,6 @@
 [html-nv]
 source = "registry"
 url = "https://registry.novo-lang.org"
-req = "^0.1.0"
-version = "0.1.1"
-hash = "6c2f3319f46f9ea19dd5b0fdc06d03e4aecf1bb2debdc7e985bccfb04f3b2751"
+req = "^0.1.2"
+version = "0.1.2"
+hash = "4a7dd06ad2de97d318612f6b4ea76d3101e761682cc5685937b91e83df4b66c9"

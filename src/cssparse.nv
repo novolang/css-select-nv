@@ -229,33 +229,16 @@ fn byte(s: Str, i: Int) -> Int
 fn space(b: Int) -> Bool
     b == ' ' or b == '\t' or b == '\n' or b == 12 or b == '\r'
 
-// Whether a byte is an ASCII digit.
-fn digit(b: Int) -> Bool
-    b >= '0' and b <= '9'
-
-// Whether a byte is an ASCII hex digit.
-fn hex_digit(b: Int) -> Bool
-    b >= '0' and b <= '9' or b >= 'a' and b <= 'f' or b >= 'A' and b <= 'F'
-
-// The value of an ASCII hex digit, which the caller has already
-// checked is one.
-fn hex_value(b: Int) -> Int
-    if b >= '0' and b <= '9'
-        return b - '0'
-    if b >= 'a' and b <= 'f'
-        return b - 'a' + 10
-    b - 'A' + 10
-
 // The offset just past the escape at `i`, whose byte is a backslash,
 // or `i` when no escape begins there.  Section 10.2's escape is one
 // to six hex digits with one whitespace byte after them optional, or
 // any byte that is neither a newline nor a hex digit taken literally.
 fn escape_end(s: Str, i: Int) -> Int
     let b = byte(s, i + 1)
-    if hex_digit(b)
+    if ascii.is_hex_digit(b)
         var k = i + 2
         var n = 1
-        while n < 6 and hex_digit(byte(s, k))
+        while n < 6 and ascii.is_hex_digit(byte(s, k))
             k = k + 1
             n = n + 1
         if byte(s, k) == '\r' and byte(s, k + 1) == '\n'
@@ -273,8 +256,8 @@ fn hex_escape(s: Str, i: Int) -> Int
     var k = i + 1
     var n = 0
     var v = 0
-    while n < 6 and hex_digit(byte(s, k))
-        v = v * 16 + hex_value(byte(s, k))
+    while n < 6 and ascii.is_hex_digit(byte(s, k))
+        v = v * 16 + ascii.hex_value(byte(s, k))
         k = k + 1
         n = n + 1
     v
@@ -284,7 +267,7 @@ fn hex_escape(s: Str, i: Int) -> Int
 // zero is the replacement character, as section 10.2 says, because a
 // NUL byte is not part of a name.
 fn escape_text(s: Str, i: Int) -> Str
-    if hex_digit(byte(s, i + 1))
+    if ascii.is_hex_digit(byte(s, i + 1))
         let v = hex_escape(s, i)
         if v == 0
             return "\u{FFFD}"
@@ -318,11 +301,11 @@ fn ident_text(s: Str, lo: Int, hi: Int) -> Str
 // byte or a backslash beginning an escape.  A digit cannot, which is
 // what tells `a1` from `1a`.
 fn name_start(b: Int) -> Bool
-    b == '_' or b >= 'a' and b <= 'z' or b >= 'A' and b <= 'Z' or b >= 128 or b == '\\'
+    ascii.is_ident_start(b) or b >= 128 or b == '\\'
 
 // Whether a byte can continue one: a name start, a digit or a hyphen.
 fn name_byte(b: Int) -> Bool
-    name_start(b) or digit(b) or b == '-'
+    name_start(b) or ascii.is_digit(b) or b == '-'
 
 // The end of the identifier beginning at `i`, or `i` when none begins
 // there.  Section 10.2's `ident` is an optional hyphen, a name start
@@ -363,10 +346,7 @@ fn lowered(s: Str) -> Str
     let sb = str.builder_new_cap(str.len(s))
     for i in 0..str.len(s)
         let b = byte(s, i)
-        if b >= 'A' and b <= 'Z'
-            str.builder_append_char(sb, b + 32)
-        else
-            str.builder_append_char(sb, b)
+        str.builder_append_char(sb, ascii.lower(b))
     let out = str.builder_to_str(sb)
     str.builder_drop(sb)
     out
@@ -552,7 +532,7 @@ fn operator_written(s: Str, i: Int) -> Str
 fn attribute(var c: CssCursor, s: Str) -> Result<CssSimple, csserror.CssFault>
     let open = c.at
     c.at = c.at + 1
-    skip_space(c, s)
+    skip_space(var c, s)
     let prefix = c.at
     var namespace = ""
     match byte(s, c.at)
@@ -570,7 +550,7 @@ fn attribute(var c: CssCursor, s: Str) -> Result<CssSimple, csserror.CssFault>
                 c.at = e + 1
     if namespace != "" and namespace != "*"
         return Err(CssNotImplemented(prefix, namespace, CssNamespacePrefix))
-    skip_space(c, s)
+    skip_space(var c, s)
     let name_end = ident_end(s, c.at)
     if name_end == c.at
         if byte(s, c.at) < 0
@@ -578,7 +558,7 @@ fn attribute(var c: CssCursor, s: Str) -> Result<CssSimple, csserror.CssFault>
         return Err(CssUnexpected(c.at, byte(s, c.at)))
     let name = lowered(ident_text(s, c.at, name_end))
     c.at = name_end
-    skip_space(c, s)
+    skip_space(var c, s)
     let b = byte(s, c.at)
     if b < 0
         return Err(CssUnclosed(open, '['))
@@ -610,7 +590,7 @@ fn attribute(var c: CssCursor, s: Str) -> Result<CssSimple, csserror.CssFault>
             c.at = c.at + 2
     if not matched
         return Err(CssBadOperator(c.at, operator_written(s, c.at)))
-    skip_space(c, s)
+    skip_space(var c, s)
     let q = byte(s, c.at)
     var value = ""
     if q == '"' or q == '\''
@@ -626,14 +606,14 @@ fn attribute(var c: CssCursor, s: Str) -> Result<CssSimple, csserror.CssFault>
             return Err(CssUnexpected(c.at, byte(s, c.at)))
         value = ident_text(s, c.at, e)
         c.at = e
-    skip_space(c, s)
+    skip_space(var c, s)
     let flag_at = c.at
     let flag_end = ident_end(s, c.at)
     if flag_end > flag_at
         let flag = lowered(ident_text(s, flag_at, flag_end))
         if flag == "i" or flag == "s"
             c.at = flag_end
-            skip_space(c, s)
+            skip_space(var c, s)
             if byte(s, c.at) == ']'
                 return Err(CssNotImplemented(flag_at, flag, CssLevel4AttrFlags))
             return Err(CssUnexpected(c.at, byte(s, c.at)))
@@ -712,7 +692,7 @@ fn not_arg(var c: CssCursor, s: Str, colon: Int) -> Result<CssSimple, csserror.C
         return Err(CssUnexpected(c.at, byte(s, c.at)))
     let open = c.at
     c.at = c.at + 1
-    skip_space(c, s)
+    skip_space(var c, s)
     let b = byte(s, c.at)
     var simple = CssUniversal
     match b
@@ -723,7 +703,7 @@ fn not_arg(var c: CssCursor, s: Str, colon: Int) -> Result<CssSimple, csserror.C
         46                             =>
             simple = sigil_simple(var c, s, '.')!
         91                             =>
-            simple = attribute(c, s)!
+            simple = attribute(var c, s)!
         58                             =>
             let inner = c.at
             if byte(s, c.at + 1) == ':'
@@ -740,7 +720,7 @@ fn not_arg(var c: CssCursor, s: Str, colon: Int) -> Result<CssSimple, csserror.C
             simple = type_or_universal(var c, s)!
         _                              =>
             return Err(CssBadNegation(colon))
-    skip_space(c, s)
+    skip_space(var c, s)
     if byte(s, c.at) != ')'
         if byte(s, c.at) < 0
             return Err(CssUnclosed(open, '('))
@@ -777,7 +757,7 @@ fn compound(var c: CssCursor, s: Str) -> Result<CssCompound, csserror.CssFault>
             46                 =>
                 simples = list.push(simples, sigil_simple(var c, s, '.')!)
             91                 =>
-                simples = list.push(simples, attribute(c, s)!)
+                simples = list.push(simples, attribute(var c, s)!)
             58                 =>
                 if byte(s, c.at + 1) == ':'
                     let e = ident_end(s, c.at + 2)
@@ -809,25 +789,25 @@ fn alternative(var c: CssCursor, s: Str) -> Result<CssComplex, csserror.CssFault
     let n = str.len(s)
     var compounds: [CssCompound] = []
     var combinators: [CssCombinator] = []
-    compounds = list.push(compounds, compound(c, s)!)
+    compounds = list.push(compounds, compound(var c, s)!)
     loop
         let before = c.at
-        skip_space(c, s)
+        skip_space(var c, s)
         let spaced = c.at > before
         let b = byte(s, c.at)
         if b == '>' or b == '+' or b == '~'
             let at = c.at
             c.at = c.at + 1
-            skip_space(c, s)
+            skip_space(var c, s)
             if c.at >= n or byte(s, c.at) == ','
                 return Err(CssDanglingCombinator(at))
             combinators = list.push(combinators, combinator_of(b))
-            compounds = list.push(compounds, compound(c, s)!)
+            compounds = list.push(compounds, compound(var c, s)!)
         else if c.at >= n or b == ','
             return Ok(CssComplex { compounds: compounds, combinators: combinators })
         else if spaced
             combinators = list.push(combinators, CssDescendant)
-            compounds = list.push(compounds, compound(c, s)!)
+            compounds = list.push(compounds, compound(var c, s)!)
         else
             return Err(CssUnexpected(c.at, b))
 
@@ -852,16 +832,16 @@ pub fn parse(selector: Str) -> Result<CssSelector, csserror.CssFault> []
     var c = CssCursor { at: 0 }
     var alternatives: [CssComplex] = []
     loop
-        skip_space(c, selector)
+        skip_space(var c, selector)
         alternatives = list.push(alternatives, alternative(var c, selector)!)
-        skip_space(c, selector)
+        skip_space(var c, selector)
         if c.at >= n
             return Ok(CssSelector { source: selector, alternatives: alternatives })
         if byte(selector, c.at) != ','
             // cov: skip — alternative answers at a comma or at the end, so the byte below is always a comma
             return Err(CssUnexpected(c.at, byte(selector, c.at)))
         c.at = c.at + 1
-        skip_space(c, selector)
+        skip_space(var c, selector)
         if c.at >= n or byte(selector, c.at) == ','
             return Err(CssEmptySelector(c.at))
 
@@ -884,9 +864,9 @@ pub fn parse_one(selector: Str) -> Result<CssComplex, csserror.CssFault> []
     // silently ignored, because a caller that reached for this
     // function wanted one alternative and a list is not one.
     var c = CssCursor { at: 0 }
-    skip_space(c, selector)
+    skip_space(var c, selector)
     let complex = alternative(var c, selector)!
-    skip_space(c, selector)
+    skip_space(var c, selector)
     if c.at < str.len(selector)
         return Err(CssUnexpected(c.at, byte(selector, c.at)))
     Ok(complex)
@@ -938,7 +918,7 @@ pub fn parse_nth(body: Str) -> Result<CssNth, csserror.CssFault> []
     // offset, and nowhere else.
     let n = str.len(body)
     var c = CssCursor { at: 0 }
-    skip_space(c, body)
+    skip_space(var c, body)
     let word = nth_word(body, c.at)
     if word == "odd"
         return Ok(CssNth { step: 2, offset: 1 })
@@ -948,7 +928,7 @@ pub fn parse_nth(body: Str) -> Result<CssNth, csserror.CssFault> []
     if leading != 0
         c.at = c.at + 1
     let dlo = c.at
-    while digit(byte(body, c.at))
+    while ascii.is_digit(byte(body, c.at))
         c.at = c.at + 1
     let digits = str.slice(body, dlo, c.at)
     if byte(body, c.at) == 'n' or byte(body, c.at) == 'N'
@@ -959,20 +939,20 @@ pub fn parse_nth(body: Str) -> Result<CssNth, csserror.CssFault> []
         if leading < 0
             step = 0 - step
         var offset = 0
-        skip_space(c, body)
+        skip_space(var c, body)
         let op = nth_sign(body, c.at)
         if op != 0
             c.at = c.at + 1
-            skip_space(c, body)
+            skip_space(var c, body)
             let blo = c.at
-            while digit(byte(body, c.at))
+            while ascii.is_digit(byte(body, c.at))
                 c.at = c.at + 1
             if c.at == blo
                 return Err(CssBadNth(0, body))
             offset = int_of(str.slice(body, blo, c.at))
             if op < 0
                 offset = 0 - offset
-        skip_space(c, body)
+        skip_space(var c, body)
         if c.at != n
             return Err(CssBadNth(0, body))
         return Ok(CssNth { step: step, offset: offset })
@@ -981,7 +961,7 @@ pub fn parse_nth(body: Str) -> Result<CssNth, csserror.CssFault> []
     var offset = int_of(digits)
     if leading < 0
         offset = 0 - offset
-    skip_space(c, body)
+    skip_space(var c, body)
     if c.at != n
         return Err(CssBadNth(0, body))
     Ok(CssNth { step: 0, offset: offset })

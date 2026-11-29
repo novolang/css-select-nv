@@ -5,6 +5,15 @@ All notable changes to css-select-nv are recorded here. The format is
 package follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 with the pre-1.0 rule that a breaking change bumps the MINOR number.
 
+## 0.1.1 — 2026-11-29
+
+### Changed
+
+- cssparse calls `ascii.is_digit`, `ascii.is_hex_digit`, `ascii.hex_value`, `ascii.is_ident_start` and `ascii.lower` where it held a private `digit`, `hex_digit` and `hex_value` and tested letters and capitals in line.  No signature and no answer changes.
+- Internal: the calls of `skip_space` and the other functions with a `var` parameter in `cssparse` pass the argument with the `var` marker, so the package builds with no E2050 warning.
+- The dependency range of html-nv is `^0.1.2`, which builds with no E2050 warning.
+- The toolchain floor is 0.26.3, the release that has these calls.
+
 ## 0.1.0 — 2026-11-03
 
 ### Changed
